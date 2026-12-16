@@ -87,7 +87,10 @@
     perm: {},  /* порядок вариантов в задачах с выбором: перемешивается один раз за сессию */
     gen: {},   /* текущий вариант задач-генераторов */
     taps: {},
-    tapTimer: null
+    tapTimer: null,
+    tapFinished: {},
+    tapRuns: {},
+    reviewOpened: {}
   };
 
   /* Ошибка: последний ответ неверный или решение подсмотрено, а сами не решили */
@@ -104,6 +107,20 @@
   }
 
   /* ---------- Прогресс ---------- */
+  function firstTry(topic) {
+    var a = 0, c = 0;
+    topic.tasks.forEach(function (t) {
+      var s = Progress.getState(t.id);
+      a += s.firstAttempts || 0;
+      c += s.firstCorrect || 0;
+    });
+    return a ? ' · с первого раза без подсказки: ' + c + ' / ' + a : '';
+  }
+
+  function roundId(task) {
+    return String(Progress.localDay()) + ':' + (task.practiceId || 'fixed');
+  }
+
   function totals() {
     var solved = 0, total = 0;
     SessionDB.forEach(function (topic) {
@@ -155,7 +172,7 @@
     var t = getTask(state.topicId, state.taskId);
     if (!t || !t.generate) return t;
     if (!state.gen[t.id]) {
-      state.gen[t.id] = Object.assign({}, t, t.generate());
+      state.gen[t.id] = Object.assign({}, t, t.generate(), { practiceId: Date.now() + '-' + Math.random() });
       delete state.perm[t.id];
       state.sel[t.id] = [];
       state.hintsCount[t.id] = 0;
@@ -180,6 +197,7 @@
       if (state.filter === 'solved' && !Progress.isSolved(t.id)) continue;
       if (state.filter === 'unsolved' && Progress.isSolved(t.id)) continue;
       if (state.filter === 'errors' && !hasError(t.id)) continue;
+      if (state.filter === 'review' && !Progress.isDue(t.id)) continue;
       out.push(t);
     }
     return out;
@@ -210,13 +228,14 @@ function renderTopic() {
     var pct = Math.round(solved / topic.tasks.length * 100);
     $('#topic-progress').innerHTML =
       '<div class="prog-bar wide"><div class="prog-fill" style="width:' + pct + '%"></div></div>' +
-      '<span>' + solved + ' / ' + topic.tasks.length + ' решено' + (accuracy(topic) !== null ? ' · точность ' + accuracy(topic) + '%' : '') + '</span>';
+      '<span>' + solved + ' / ' + topic.tasks.length + ' решено' + (accuracy(topic) !== null ? ' · точность ' + accuracy(topic) + '%' : '') + firstTry(topic) + '</span>';
 
     var filters = [
       { id: 'all', label: 'Все' },
       { id: 'unsolved', label: 'Не решённые' },
       { id: 'solved', label: 'Решённые' },
-      { id: 'errors', label: '⚠️ С ошибками' }
+      { id: 'errors', label: '⚠️ С ошибками' },
+      { id: 'review', label: '🔁 Повторить сегодня: ' + topic.tasks.filter(function (t) { return Progress.isDue(t.id); }).length }
     ];
     $('#topic-filters').innerHTML = filters.map(function (f) {
       return '<button class="chip' + (state.filter === f.id ? ' active' : '') + '" data-filter="' + f.id + '">' + f.label + '</button>';
@@ -285,6 +304,11 @@ function renderTopic() {
       }
       if (e.target.closest('#toggle-notes')) {
         Progress.setShowNotes(!Progress.getShowNotes());
+        if (Progress.getShowNotes()) {
+          var task = currentTask();
+          Progress.markAssisted(task.id, roundId(task));
+          updateTaskStatus();
+        }
         renderFretboard(container, state.sel[state.taskId] || []);
         return;
       }
@@ -352,11 +376,14 @@ function renderTopic() {
       container.querySelector('#tap-start').addEventListener('click', function () {
         clearTimeout(state.tapTimer);
         state.taps[task.id] = [];
+        state.tapFinished[task.id] = false;
+        state.tapRuns[task.id] = Date.now() + '-' + Math.random();
         tapBtn.disabled = false;
         tapBtn.focus();
         tryPlay({ click: { bpm: task.tap.bpm, beats: clicks } }, container);
         state.tapTimer = setTimeout(function () {
           tapBtn.disabled = true;
+          state.tapFinished[task.id] = true;
           if (state.taskId === task.id) checkCurrent();
         }, (clicks + 1) * beat);
       });
@@ -388,22 +415,29 @@ function renderTopic() {
   function checkCurrent() {
     var task = currentTask();
     if (!task) return;
+    if (task.kind === 'tap' && !state.tapFinished[task.id]) return;
     var answer = collectCurrentAnswer();
-    if (task.kind === 'choice' && answer < 0) {
-      renderResult(task, { pass: false, message: 'Сначала выберите один из вариантов ответа.' });
+    if ((task.kind === 'choice' && answer < 0) ||
+        (task.kind === 'text' && !answer.trim()) ||
+        (task.kind === 'fretboard' && !answer.length)) {
+      renderResult(task, { pass: false, message: 'Сначала дайте ответ.' });
       return;
     }
+    if (task.kind === 'fretboard' && Progress.getShowNotes()) Progress.markAssisted(task.id, roundId(task));
     var res = Runner.check(task, answer);
-    var st = Progress.getState(task.id);
-    Progress.setState(task.id, { attempts: (st.attempts || 0) + 1, correct: (st.correct || 0) + (res.pass ? 1 : 0), lastWrong: !res.pass });
+    var key = Runner.answerKey(task, answer);
+    if (task.kind === 'tap') key = state.tapRuns[task.id] + ':' + key;
+    var outcome = Progress.recordAttempt(task.id, roundId(task), key, res.pass);
     if (res.pass && task.generate) res.message += ' Жмите «🔁 Новый вариант», чтобы потренироваться ещё.';
-    renderResult(task, res);
-    if (res.pass) {
-      Progress.setSolved(task.id, true);
-      if ((state.hintsCount[task.id] || 0) > 0) Progress.setHinted(task.id, true);
-      updateTaskStatus();
-      renderGlobalProgress();
+    if (!res.pass && !res.feedback && outcome.wrong >= 2 && task.kind !== 'tap') {
+      var missed = res.missingCells && res.missingCells[0];
+      if (missed) res.feedback = 'Одна из пропущенных позиций: струна ' + missed.string + ', лад ' + missed.fret + '.';
+      else if (task.hints.length) res.feedback = task.hints[0];
     }
+    if (res.feedback) Progress.markAssisted(task.id, roundId(task));
+    renderResult(task, res);
+    updateTaskStatus();
+    renderGlobalProgress();
   }
 
   function fmtAnswer(v) {
@@ -422,7 +456,8 @@ function renderTopic() {
     } else {
       $('#results-list').innerHTML =
         '<div class="result fail"><div class="result-head">Ваш ответ</div>' +
-        '<div class="result-line"><code>' + esc(fmtAnswer(res.actual)) + '</code></div></div>';
+        '<div class="result-line"><code>' + esc(fmtAnswer(res.actual)) + '</code></div></div>' +
+        (res.feedback ? '<div class="hint">💡 ' + esc(res.feedback) + '</div>' : '');
     }
   }
 /* ---------- Страница задачи ---------- */
@@ -440,6 +475,15 @@ function renderTopic() {
     $('#task-status').textContent = statusLabel(task.id);
     $('#btn-regen').classList.toggle('hidden', !task.generate);
     clearTimeout(state.tapTimer);
+    state.tapFinished[task.id] = false;
+    var day = Progress.localDay();
+    var saved = Progress.getState(task.id);
+    if (Progress.isDue(task.id) && state.reviewOpened[task.id] !== day &&
+        (!saved.round || saved.round.id !== roundId(task))) {
+      Progress.setAnswer(task.id, null);
+      state.hintsCount[task.id] = 0;
+      state.reviewOpened[task.id] = day;
+    }
 
     $('#play-area').innerHTML = '';
     var shift = task.randomRoot ? Math.floor(Math.random() * 12) - 5 : 0;
@@ -467,7 +511,7 @@ function renderTopic() {
   function showNextHint(task) {
     if (!task || !task.hints || !task.hints.length) return;
     state.hintsCount[task.id] = (state.hintsCount[task.id] || 0) + 1;
-    Progress.setHinted(task.id, true);
+    Progress.markAssisted(task.id, roundId(task));
     var shown = task.hints.slice(0, state.hintsCount[task.id]);
     $('#hints-block').innerHTML = shown.map(function (h) {
       return '<div class="hint">💡 ' + esc(h) + '</div>';
@@ -481,7 +525,7 @@ function renderTopic() {
 
   function showSolution(task) {
     if (!task) return;
-    Progress.setState(task.id, { revealed: true, hinted: true });
+    Progress.markAssisted(task.id, roundId(task), true);
     $('#hints-block').innerHTML = '';
     $('#results-summary').innerHTML = '<div class="summary-partial">Решение показано 📖 — задача не засчитана. Ответьте сами, и она станет «решена с подсказкой» ✨</div>';
     $('#results-list').innerHTML =
@@ -604,6 +648,9 @@ function renderTopic() {
       openModal('Сбросить прогресс?', 'Все отметки «решено» и сохранённые ответы будут удалены. Это действие нельзя отменить.', function () {
         Progress.resetAll();
         state.sel = {};
+        state.gen = {};
+        state.hintsCount = {};
+        state.reviewOpened = {};
         renderHome();
       });
     });
@@ -643,6 +690,7 @@ function renderTopic() {
       Progress.setAnswer(task.id, task.kind === 'choice' ? null : (task.kind === 'fretboard' ? [] : ''));
       state.sel[task.id] = [];
       state.taps[task.id] = null;
+      state.tapFinished[task.id] = false;
       clearTimeout(state.tapTimer);
       $('#results-card').classList.add('hidden');
       renderTaskAnswer($('#answer-area'), task);

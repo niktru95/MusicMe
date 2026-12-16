@@ -121,5 +121,40 @@ ok('check board', R2.check({ kind: 'fretboard', board: [{ string: 6, fret: 3 }] 
 ok('board missing', /не хватает нот: 1/.test(R2.check({ kind: 'fretboard', board: [{ string: 6, fret: 0 }, { string: 6, fret: 12 }] }, [{ string: 6, fret: 0 }]).message));
 console.log('fret(6,3)      :', vm.runInContext('fretName(6,3)', coreCtx), '| fret(5,3):', vm.runInContext('fretName(5,3)', coreCtx), '| fret(1,0):', vm.runInContext('fretName(1,0)', coreCtx));
 
+// Тональное написание и проверка независимых попыток.
+const major = db.find(t => t.id === 'major').tasks;
+const spelling = major.find(t => t.id === 'ma-19');
+const spellingError = Runner.check(spelling, 'G#');
+ok('reject same sound / wrong spelling', !spellingError.pass && /Ab/.test(spellingError.feedback));
+ok('accept flat spelling and RU', ['Ab', 'A♭', 'ля-бемоль'].every(a => Runner.check(spelling, a).pass));
+ok('enharmonics outside spelling tasks', Runner.check({ kind: 'text', accept: ['ab'] }, 'G#').pass);
+ok('keys preserve spelling', Runner.answerKey(spelling, 'A♭') === Runner.answerKey(spelling, 'ля бемоль') &&
+  Runner.answerKey(spelling, 'G#') !== Runner.answerKey(spelling, 'Ab'));
+ok('keys ignore fret click order', Runner.answerKey({ kind: 'fretboard' }, [{ string: 1, fret: 3 }, { string: 2, fret: 2 }]) ===
+  Runner.answerKey({ kind: 'fretboard' }, [{ string: 2, fret: 2 }, { string: 1, fret: 3 }]));
+ok('fret checker identifies missing position', Runner.check({ kind: 'fretboard', board: [{ string: 6, fret: 3 }] }, []).missingCells[0].fret === 3);
+const memorystore = new Map();
+const progressCtx = vm.createContext({ localStorage: {
+  getItem: key => memorystore.get(key) || null,
+  setItem: (key, value) => memorystore.set(key, value),
+  removeItem: key => memorystore.delete(key)
+}});
+vm.runInContext(fs.readFileSync(path.join(process.cwd(), 'js/storage.js'), 'utf8'), progressCtx);
+const P = vm.runInContext('Progress', progressCtx);
+const afternoon = new Date(2026, 11, 16, 15).getTime();
+const tomorrow = new Date(2026, 11, 17, 0).getTime();
+P.recordAttempt('a', 'day-one', 'wrong', false, afternoon);
+ok('same submission not counted', !P.recordAttempt('a', 'day-one', 'wrong', false, afternoon).counted);
+P.recordAttempt('a', 'day-one', 'right', true, afternoon);
+ok('same correct answer not counted', !P.recordAttempt('a', 'day-one', 'right', true, afternoon).counted);
+ok('retry does not become first-try success', P.getState('a').attempts === 2 && P.getState('a').firstAttempts === 1 && P.getState('a').firstCorrect === 0);
+ok('fixed mistake still due tomorrow', !P.isDue('a', afternoon) && P.isDue('a', tomorrow));
+P.markAssisted('a', 'day-two');
+P.recordAttempt('a', 'day-two', 'right', true, tomorrow);
+ok('assisted review stays due', P.isDue('a', tomorrow) && P.getState('a').firstCorrect === 0);
+P.recordAttempt('a', 'fresh-variant', 'right', true, tomorrow);
+ok('unassisted review clears due', !P.isDue('a', tomorrow) && P.getState('a').firstCorrect === 1);
+P.markAssisted('b', 'day-one', true);
+ok('revealed solution queues review without an attempt', !!P.getState('b').reviewDue && !P.getState('b').attempts);
 console.log('errors:', errs);
 process.exit(errs ? 1 : 0);

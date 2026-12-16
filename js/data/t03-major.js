@@ -154,7 +154,8 @@ TasksDB[TasksDB.length - 1].tasks.push(
         var n = 1 + rnd(6);
         return {
           question: 'Какая нота — ' + (n + 1) + '-я ступень (' + DEG[n] + ') в ' + key + ' major?',
-          accept: [scale[n].toLowerCase()],
+          noteMode: 'spelling',
+          accept: [scale[n]],
           hints: ['Формула мажора: 2 2 1 2 2 2 1', 'Каждая буква ноты встречается в гамме ровно один раз'],
           play: { scale: voiced(scale) },
           solution: key + ' major: ' + scale.join(' ') + '. ' + (n + 1) + '-я ступень — ' + scale[n] + '.'
@@ -169,7 +170,8 @@ TasksDB[TasksDB.length - 1].tasks.push(
     },
     { id: 'ma-19', title: 'Субдоминанта E♭', difficulty: 3, kind: 'text',
       question: 'Какая нота — 4-я ступень (субдоминанта) в Eb major?',
-      accept: ['ab', 'ля бемоль', 'g#'],
+      noteMode: 'spelling',
+      accept: ['Ab', 'ля бемоль'],
       hints: ['Eb major: Eb F G … — 3 бемоля (Bb, Eb, Ab)'],
       play: { scale: ['D#4', 'F4', 'G4', 'G#4'] },
       solution: 'Eb F G Ab Bb C D — 4-я ступень Ab.'

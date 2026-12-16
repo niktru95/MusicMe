@@ -113,6 +113,21 @@ function parseNotes(s) {
   return out;
 }
 
+/* Как написаны ноты, а не только как они звучат: Ab и G# различаются. */
+function noteSpellings(s) {
+  var letters = { 'до': 'c', 'ре': 'd', 'ми': 'e', 'фа': 'f', 'соль': 'g', 'ля': 'a', 'си': 'b', h: 'b' };
+  var tokens = normAnswer(s).split(' ').filter(Boolean);
+  var notes = [];
+  for (var i = 0; i < tokens.length; i++) {
+    var m = /^(до|ре|ми|фа|соль|ля|си|[a-h])(#|b|диез|бемоль)?(?:\d)?$/.exec(tokens[i]);
+    if (!m) return null;
+    var acc = m[2] || '';
+    if (!acc && /^(диез|бемоль)$/.test(tokens[i + 1])) acc = tokens[++i];
+    notes.push((letters[m[1]] || m[1]) + (acc === 'диез' ? '#' : acc === 'бемоль' ? 'b' : acc));
+  }
+  return notes.length ? notes : null;
+}
+
 function sameNotes(a, b, ordered) {
   if (!a || !b) return false;
   if (ordered) return a.join() === b.join();

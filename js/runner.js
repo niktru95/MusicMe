@@ -33,6 +33,23 @@ var Runner = {
     return res;
   },
 
+  /* Повторный клик по тому же ответу не создаёт новую попытку. */
+  answerKey: function (task, answer) {
+    if (task.kind === 'fretboard') return answer.map(function (c) { return c.string + ':' + c.fret; }).sort().join(',');
+    if (task.kind === 'tap') return JSON.stringify(answer);
+    if (task.kind === 'text') {
+      if (task.noteMode === 'spelling') {
+        var written = noteSpellings(answer);
+        if (written) return 'written:' + (task.ordered ? written : written.slice().sort()).join(' ');
+      } else {
+        var notes = parseNotes(answer);
+        if (notes) return 'pitch:' + (task.ordered ? notes : Array.from(new Set(notes)).sort()).join(',');
+      }
+      return 'text:' + normAnswer(answer);
+    }
+    return String(answer);
+  },
+
   /* Основная проверка. answer: строка / индекс выбора / массив клеток грифа */
   check: function (task, answer) {
     var res = { pass: false, actual: answer, expected: '' };
@@ -40,8 +57,17 @@ var Runner = {
     if (task.kind === 'text') {
       var accepted = (task.accept || []).map(normAnswer);
       res.expected = task.accept[0] || '';
-      res.pass = accepted.indexOf(normAnswer(answer)) >= 0 ||
-        sameNotes(parseNotes(task.accept[0]), parseNotes(answer), task.ordered);
+      var sameSound = sameNotes(parseNotes(task.accept[0]), parseNotes(answer), task.ordered);
+      res.pass = accepted.indexOf(normAnswer(answer)) >= 0;
+      if (task.noteMode === 'spelling') {
+        var expectedNames = noteSpellings(task.accept[0]);
+        var actualNames = noteSpellings(answer);
+        res.pass = res.pass || (expectedNames && actualNames &&
+          this.answerKey(task, answer) === this.answerKey(task, task.accept[0])) || false;
+        if (!res.pass && sameSound) res.feedback = 'Звук тот же, но здесь важно написание: ' + res.expected + '.';
+      } else {
+        res.pass = res.pass || sameSound;
+      }
     } else if (task.kind === 'tap') {
       return this.checkTap(task, answer || []);
     } else if (task.kind === 'choice') {
@@ -52,7 +78,9 @@ var Runner = {
     } else if (task.kind === 'fretboard') {
       var expected = task.board || [];
       var got = (answer || []).filter(function (c) { return c && typeof c.fret === 'number' && typeof c.string === 'number'; });
-      var missing = this.cellsMissing(expected, got).length;
+      var missingCells = this.cellsMissing(expected, got);
+      var missing = missingCells.length;
+      res.missingCells = missingCells;
       var extra = this.cellsMissing(got, expected).length;
       res.expected = expected.map(function (c) { return c.string + ':' + c.fret; }).join(', ');
       res.actual = got.map(function (c) { return c.string + ':' + c.fret; }).join(', ');
@@ -63,6 +91,7 @@ var Runner = {
       return res;
     }
 
+    if (!res.pass && !res.feedback && task.feedback) res.feedback = task.feedback;
     res.message = res.pass ? 'Верно!' : 'Пока неверно — попробуйте ещё раз.';
     return res;
   }
