@@ -2,6 +2,7 @@
 var Progress = {
   KEY_PROGRESS: 'mt.progress',
   KEY_ANSWERS: 'mt.answers',
+  KEY_DAILY: 'mt.daily',
 
   getProgress: function () {
     try {
@@ -83,6 +84,12 @@ var Progress = {
     return { counted: true, wrong: round.wrong };
   },
 
+  getDaily: function () {
+    try { return JSON.parse(localStorage.getItem(this.KEY_DAILY)); }
+    catch (e) { return null; }
+  },
+  saveDaily: function (lesson) { return this._write(this.KEY_DAILY, lesson); },
+
   getAnswers: function () {
     try {
       var d = JSON.parse(localStorage.getItem(this.KEY_ANSWERS));
@@ -106,6 +113,7 @@ var Progress = {
     try {
       localStorage.removeItem(this.KEY_PROGRESS);
       localStorage.removeItem(this.KEY_ANSWERS);
+      localStorage.removeItem(this.KEY_DAILY);
     } catch (e) {}
   }
 };

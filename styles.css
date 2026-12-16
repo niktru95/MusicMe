@@ -354,3 +354,32 @@ main { max-width: 1100px; margin: 0 auto; padding: 26px 18px 70px; }
 .diagram .fret-note { cursor: default; min-height: 24px; padding: 3px 1px; font-size: 11px; }
 .diagram .fret-note:not(.selected):hover { background: #1e293b; color: #cbd5e1; }
 .diagram .fret-note.root-mark { box-shadow: 0 0 0 2px #f59e0b; }
+
+/* Занятие на сегодня */
+.daily-entry, .daily-panel {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow);
+}
+.daily-entry {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px; margin-bottom: 16px;
+}
+.daily-entry h2, .daily-panel h2 { font-size: 19px; margin: 0 0 6px; }
+.daily-entry p { margin: 0; color: var(--muted); }
+.daily-entry .btn, #view-today > .btn { text-decoration: none; }
+.daily-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; }
+.daily-step {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  min-height: 48px; color: var(--text); text-decoration: none;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; margin-top: 8px;
+}
+.daily-step:hover, .daily-step:focus-visible { border-color: var(--accent); color: var(--accent); }
+.daily-step small { display: block; color: var(--muted); }
+.daily-step-done { color: var(--ok); font-size: 13px; white-space: nowrap; }
+.daily-note { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+.daily-checkbox { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.daily-checkbox input { width: 18px; height: 18px; accent-color: var(--accent); }
+@media (max-width: 640px) {
+  .daily-layout { grid-template-columns: minmax(0, 1fr); }
+  .daily-entry .btn { width: 100%; text-align: center; }
+}

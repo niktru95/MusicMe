@@ -156,5 +156,29 @@ P.recordAttempt('a', 'fresh-variant', 'right', true, tomorrow);
 ok('unassisted review clears due', !P.isDue('a', tomorrow) && P.getState('a').firstCorrect === 1);
 P.markAssisted('b', 'day-one', true);
 ok('revealed solution queues review without an attempt', !!P.getState('b').reviewDue && !P.getState('b').attempts);
+vm.runInContext(fs.readFileSync(path.join(process.cwd(), 'js/daily.js'), 'utf8'), dataCtx);
+const Daily = vm.runInContext('DailyLesson', dataCtx);
+const day = P.localDay(afternoon);
+const beginner = Daily.plan(db, {}, day, afternoon);
+ok('daily starts with notes and a fretboard task', beginner.topicId === 'notes' &&
+  beginner.tasks.length === 3 && beginner.tasks.some(step => db[0].tasks.find(t => t.id === step.taskId).kind === 'fretboard'));
+const mixed = Daily.plan(db, {
+  'n-01': { reviewDue: day - 500 },
+  'it-04': { solved: true, reviewDue: day - 1000 },
+  'n-02': { reviewDue: day },
+  'n-03': { reviewDue: tomorrow }
+}, day, afternoon);
+ok('daily review oldest first, at most two', mixed.tasks.filter(t => t.review).map(t => t.taskId).join(',') === 'it-04,n-01');
+ok('daily assignments are unique', mixed.tasks.length === 5 && new Set(mixed.tasks.map(t => t.taskId)).size === 5);
+const notesDone = Object.fromEntries(db[0].tasks.map(t => [t.id, { solved: true }]));
+const nextLesson = Daily.plan(db, notesDone, tomorrow, tomorrow);
+ok('daily advances after finishing a topic', nextLesson.day === tomorrow && nextLesson.topicId === 'intervals');
+ok('daily works after all topics are solved', Daily.plan(db, Object.fromEntries(db.flatMap(t => t.tasks.map(x => [x.id, { solved: true }]))), day, afternoon).tasks.length === 3);
+mixed.done.push('n-01');
+mixed.guitarDone = true;
+P.saveDaily(mixed);
+ok('daily progress survives serialization', P.getDaily().done[0] === 'n-01' && P.getDaily().guitarDone);
+P.resetAll();
+ok('reset clears the daily lesson', P.getDaily() === null);
 console.log('errors:', errs);
 process.exit(errs ? 1 : 0);

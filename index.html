@@ -21,8 +21,29 @@
     <section id="view-home" class="view">
       <h1 class="page-title">Выберите тему</h1>
       <p class="page-subtitle">Ноты на грифе, интервалы, гаммы, аккорды, прогрессии и слух — тренажёр для гитариста. Примеры можно прослушать 🔊.</p>
+      <div class="daily-entry">
+        <div><h2>Занятие на сегодня</h2><p>Короткая практика, повторение ошибок и упражнение с гитарой.</p></div>
+        <a class="btn primary" href="#today" id="btn-today">Открыть занятие</a>
+      </div>
       <div class="home-actions"><button class="btn ghost sm" id="btn-reset-progress" title="Убрать все отметки «решено» и сохранённые ответы">🔄 Сбросить прогресс</button></div>
       <div id="topics-grid" class="topics-grid"></div>
+    </section>
+
+    <section id="view-today" class="view hidden" aria-labelledby="daily-title">
+      <a class="btn ghost" href="#">← Все темы</a>
+      <h1 class="page-title" id="daily-title">Занятие на сегодня</h1>
+      <p class="page-subtitle" id="daily-summary" aria-live="polite"></p>
+      <div class="daily-layout">
+        <div class="daily-panel">
+          <h2>В тренажёре</h2>
+          <div id="daily-tasks"></div>
+        </div>
+        <div class="daily-panel">
+          <h2>На живой гитаре</h2>
+          <p id="daily-guitar"></p>
+          <label class="daily-checkbox"><input type="checkbox" id="daily-guitar-done"> Упражнение сыграно</label>
+        </div>
+      </div>
     </section>
 
     <section id="view-topic" class="view hidden">
@@ -129,6 +150,7 @@
   <script src="js/data/t14-ear.js"></script>
   <script src="js/storage.js"></script>
   <script src="js/runner.js"></script>
+  <script src="js/daily.js"></script>
   <script src="js/app.js"></script>
   <script src="js/selftest.js"></script>
 </body>

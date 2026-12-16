@@ -90,7 +90,10 @@
     tapTimer: null,
     tapFinished: {},
     tapRuns: {},
-    reviewOpened: {}
+    reviewOpened: {},
+    dailyCache: null,
+    dailyTask: null,
+    dailyViewDay: null
   };
 
   /* Ошибка: последний ответ неверный или решение подсмотрено, а сами не решили */
@@ -139,13 +142,23 @@
 
   /* ---------- Представления ---------- */
   function showView(name) {
-    ['home', 'topic', 'task'].forEach(function (v) {
+    ['home', 'topic', 'task', 'today'].forEach(function (v) {
       $('#view-' + v).classList.toggle('hidden', v !== name);
     });
     window.scrollTo(0, 0);
   }
 
   function renderHome() {
+    var daily = Progress.getDaily() || state.dailyCache;
+    var dailyLabel = 'Открыть занятие';
+    if (validDaily(daily)) {
+      if (daily.guitarDone && daily.tasks.every(function (t) { return daily.done.indexOf(t.taskId) >= 0; })) {
+        dailyLabel = 'Посмотреть занятие';
+      } else if (daily.done.length || daily.guitarDone) {
+        dailyLabel = 'Продолжить занятие';
+      }
+    }
+    $('#btn-today').textContent = dailyLabel;
     $('#topics-grid').innerHTML = SessionDB.map(function (topic) {
       var solved = topic.tasks.filter(function (t) { return Progress.isSolved(t.id); }).length;
       var pct = Math.round(solved / topic.tasks.length * 100);
@@ -164,6 +177,79 @@
         '</div></a>';
     }).join('');
     renderGlobalProgress();
+  }
+
+  /* ---------- Занятие на сегодня ---------- */
+  function validDaily(lesson) {
+    return !!lesson && lesson.day === Progress.localDay() && Array.isArray(lesson.tasks) &&
+      Array.isArray(lesson.done) && !!getTopic(lesson.topicId) &&
+      lesson.tasks.every(function (step) { return step && !!getTask(step.topicId, step.taskId); });
+  }
+
+  function dailySession() {
+    var stored = Progress.getDaily();
+    var lesson = validDaily(stored) ? stored : state.dailyCache;
+    if (!validDaily(lesson)) {
+      var now = Date.now();
+      lesson = DailyLesson.plan(SessionDB, Progress.getProgress(), Progress.localDay(now), now);
+      if (lesson) Progress.saveDaily(lesson);
+    }
+    state.dailyCache = lesson;
+    return lesson;
+  }
+
+  function dailyHref(lesson, step) {
+    return '#today/' + lesson.day + '/' + encodeURIComponent(step.taskId);
+  }
+
+  function renderDaily() {
+    var lesson = dailySession();
+    if (!lesson) {
+      $('#daily-summary').textContent = 'Пока нет доступных заданий.';
+      return;
+    }
+    state.dailyViewDay = lesson.day;
+    var finished = lesson.tasks.filter(function (t) { return lesson.done.indexOf(t.taskId) >= 0; }).length;
+    var total = lesson.tasks.length + 1;
+    var done = finished + (lesson.guitarDone ? 1 : 0);
+    var theme = getTopic(lesson.topicId).title;
+    $('#daily-summary').textContent = done === total
+      ? 'Занятие завершено: ' + done + ' / ' + total + '. Новый набор появится завтра.'
+      : 'Тема: ' + theme + ' · Готово ' + done + ' из ' + total + ' · 10–15 минут';
+    $('#daily-tasks').innerHTML = lesson.tasks.map(function (step) {
+      var task = getTask(step.topicId, step.taskId);
+      var solved = lesson.done.indexOf(step.taskId) >= 0;
+      return '<a class="daily-step" href="' + dailyHref(lesson, step) + '">' +
+        '<span>' + esc(task.title) + '<small>' + (step.review
+          ? 'Повторение · ' + esc(getTopic(step.topicId).title) : 'Текущая тема') + '</small></span>' +
+        (solved ? '<span class="daily-step-done">✓ Готово</span>' : '<span aria-hidden="true">→</span>') + '</a>';
+    }).join('') + (lesson.tasks.some(function (step) { return step.review; })
+      ? '' : '<p class="daily-note">Сегодня нет ошибок, срок повторения которых уже наступил.</p>');
+    $('#daily-guitar').textContent = DailyLesson.guitar(lesson.topicId);
+    $('#daily-guitar-done').checked = lesson.guitarDone;
+  }
+
+  function markDailyTask(task) {
+    if (!state.dailyTask) return false;
+    var lesson = dailySession();
+    if (!lesson || lesson.day !== state.dailyTask.day ||
+        !lesson.tasks.some(function (step) { return step.taskId === task.id; })) return false;
+    if (lesson.done.indexOf(task.id) < 0) {
+      lesson.done.push(task.id);
+      Progress.saveDaily(lesson);
+    }
+    return true;
+  }
+
+  function nextDailyTask() {
+    var lesson = dailySession();
+    if (!state.dailyTask || !lesson || lesson.day !== state.dailyTask.day) {
+      location.hash = '#today';
+      return;
+    }
+    var index = lesson.tasks.findIndex(function (step) { return step.taskId === state.dailyTask.taskId; });
+    var next = lesson.tasks.slice(index + 1).find(function (step) { return lesson.done.indexOf(step.taskId) < 0; });
+    location.hash = next ? dailyHref(lesson, next) : '#today';
   }
 
   function currentTopic() { return getTopic(state.topicId); }
@@ -428,7 +514,10 @@ function renderTopic() {
     var key = Runner.answerKey(task, answer);
     if (task.kind === 'tap') key = state.tapRuns[task.id] + ':' + key;
     var outcome = Progress.recordAttempt(task.id, roundId(task), key, res.pass);
-    if (res.pass && task.generate) res.message += ' Жмите «🔁 Новый вариант», чтобы потренироваться ещё.';
+    if (res.pass && state.dailyTask) {
+      res.message += markDailyTask(task) ? ' Зачтено в занятии.' : ' Откройте занятие заново: начался новый день.';
+    }
+    if (res.pass && task.generate && !state.dailyTask) res.message += ' Жмите «🔁 Новый вариант», чтобы потренироваться ещё.';
     if (!res.pass && !res.feedback && outcome.wrong >= 2 && task.kind !== 'tap') {
       var missed = res.missingCells && res.missingCells[0];
       if (missed) res.feedback = 'Одна из пропущенных позиций: струна ' + missed.string + ', лад ' + missed.fret + '.';
@@ -473,7 +562,10 @@ function renderTopic() {
     $('#task-title').textContent = task.title;
     $('#task-question').innerHTML = fmtText(task.question);
     $('#task-status').textContent = statusLabel(task.id);
-    $('#btn-regen').classList.toggle('hidden', !task.generate);
+    $('#btn-regen').classList.toggle('hidden', !task.generate || !!state.dailyTask);
+    $('#btn-shuffle-task').classList.toggle('hidden', !!state.dailyTask);
+    $('#btn-back-topic').textContent = state.dailyTask ? '← К занятию' : '← К списку задач';
+    $('#btn-next-task').textContent = state.dailyTask ? 'Следующее в занятии →' : 'Следующая задача →';
     clearTimeout(state.tapTimer);
     state.tapFinished[task.id] = false;
     var day = Progress.localDay();
@@ -605,7 +697,23 @@ function renderTopic() {
 
   function navigate() {
     var h = location.hash || '';
-    if (h.indexOf('#task-') === 0) {
+    state.dailyTask = null;
+    if (h === '#today') {
+      clearTimeout(state.tapTimer);
+      state.topicId = null;
+      state.taskId = null;
+      showView('today');
+      renderDaily();
+    } else if (h.indexOf('#today/') === 0) {
+      var lesson = dailySession();
+      var dailyStep = lesson && lesson.tasks.find(function (step) { return h === dailyHref(lesson, step); });
+      if (!dailyStep) { location.replace('#today'); return; }
+      state.dailyTask = { day: lesson.day, taskId: dailyStep.taskId };
+      state.topicId = dailyStep.topicId;
+      state.taskId = dailyStep.taskId;
+      showView('task');
+      showTask();
+    } else if (h.indexOf('#task-') === 0) {
       var parts = h.slice(6).split('/');
       var tid = parts[0], tkid = parts[1];
       var topic = getTopic(tid);
@@ -651,10 +759,18 @@ function renderTopic() {
         state.gen = {};
         state.hintsCount = {};
         state.reviewOpened = {};
+        state.dailyCache = null;
         renderHome();
       });
     });
-    $('#btn-back-topic').addEventListener('click', function () { location.hash = '#t-' + state.topicId; });
+    $('#btn-back-topic').addEventListener('click', function () { location.hash = state.dailyTask ? '#today' : '#t-' + state.topicId; });
+    $('#daily-guitar-done').addEventListener('change', function (e) {
+      var lesson = dailySession();
+      if (!lesson || lesson.day !== state.dailyViewDay) { renderDaily(); return; }
+      lesson.guitarDone = e.target.checked;
+      Progress.saveDaily(lesson);
+      renderDaily();
+    });
 
     $('#btn-shuffle').addEventListener('click', function () {
       var topic = currentTopic();
@@ -673,6 +789,7 @@ function renderTopic() {
       location.hash = '#task-' + state.topicId + '/' + vis[idx].id;
     });
     $('#btn-next-task').addEventListener('click', function () {
+      if (state.dailyTask) { nextDailyTask(); return; }
       var topic = currentTopic();
       if (!topic) return;
       var vis = visibleTasks(topic);
